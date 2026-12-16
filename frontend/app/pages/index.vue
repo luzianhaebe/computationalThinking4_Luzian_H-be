@@ -8,6 +8,11 @@ const { boards, load, addBoard, renameBoard, removeBoard, addMember } = useBoard
 await loadUser()
 if (user.value) await load()
 
+// Who is on which board changes all the time, so ask again every 10 seconds.
+const REFRESH_INTERVAL = 10_000
+const refresh = setInterval(() => user.value && load(), REFRESH_INTERVAL)
+onBeforeUnmount(() => clearInterval(refresh))
+
 async function onAdd() {
   const name = window.prompt('Wie soll das Board heißen?', 'Neues Board')
   if (name) await navigateTo(`/boards/${await addBoard(name)}`)
@@ -75,12 +80,8 @@ function onRemove(board: Board) {
           <NuxtLink :to="`/boards/${board.id}`" class="flex items-center gap-4 py-4 pl-5 pr-32">
             <span class="truncate font-medium">{{ board.name }}</span>
             <span class="shrink-0 text-sm text-muted-foreground">{{ new Date(board.createdAt).toLocaleDateString('de-DE') }}</span>
-            <span class="ml-auto flex shrink-0 -space-x-2">
-              <template v-for="member in board.members" :key="member.id">
-                <img v-if="member.avatarUrl" referrerpolicy="no-referrer" :src="member.avatarUrl" :alt="member.name" :title="member.name" class="size-7 rounded-full ring-2 ring-white">
-                <span v-else :title="member.name" class="flex size-7 items-center justify-center rounded-full bg-muted text-xs ring-2 ring-white">{{ member.name[0] }}</span>
-              </template>
-            </span>
+            <!-- Members who have the board open right now get a green ring. -->
+            <AvatarStack class="ml-auto" :users="board.members" :highlight-ids="board.present?.map(user => user.id)" />
           </NuxtLink>
           <div class="absolute right-3 top-1/2 flex -translate-y-1/2 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
             <Button variant="ghost" size="icon-sm" aria-label="Add member" @click="onShare(board)">

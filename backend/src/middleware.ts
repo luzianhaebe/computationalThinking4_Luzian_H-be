@@ -1,6 +1,6 @@
 import { createMiddleware } from 'hono/factory'
 import { currentUser } from './auth.js'
-import { findBoardIdOfObject, isMember, type Member } from './storage.js'
+import { isMember, type Member } from './storage.js'
 
 // Middleware runs before the route. It either stops the request with an error,
 // or lets it through with next(). What it found out is stored on the context (c.set).
@@ -21,9 +21,3 @@ export const requireBoardMember = createMiddleware<Env>(async (c, next) => {
   await next()
 })
 
-// Same for a single object: it is allowed if you are a member of the board it lies on.
-export const requireObjectMember = createMiddleware<Env>(async (c, next) => {
-  const boardId = await findBoardIdOfObject(c.req.param('id')!)
-  if (!boardId || !(await isMember(boardId, c.get('user').id))) return c.json({ error: 'Object not found' }, 404)
-  await next()
-})

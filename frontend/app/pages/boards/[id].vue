@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { Component } from 'vue'
+import type { Member } from '~/types/board'
 import type { BoardObject, GestureMode, ObjectTemplate, Rect } from '~/types/canvas-object'
 import { House as HouseIcon } from '@lucide/vue'
 import { CircleShape, PlainText, StickyNote } from '#components'
@@ -15,6 +16,11 @@ const { objects, load, addObject, resizeObject, updateText, updateStyle } = useB
 const board = await useBoards().getBoard(useRoute().params.id as string)
 if (board) await load(board.id)
 
+// Who else has this board open, and what they are doing. Leaving the page closes the connection.
+const live = useLive()
+const peers = live.peers
+onBeforeUnmount(live.disconnect)
+
 // Local UI state of this user; it is not part of the shared board state.
 const scale = ref(1)
 const offset = ref({ x: 0, y: 0 })
@@ -23,6 +29,39 @@ const editingId = ref<string | null>(null)
 
 const gesture = useObjectGesture(scale)
 useShortcuts(selectedId, editingId)
+
+// The others see what we have selected, and cannot touch it while we do. The same goes the other way.
+watch(selectedId, live.sendSelection)
+const lockedIds = computed(() => peers.value.map(peer => peer.selectedId))
+const isLocked = (object: BoardObject) => lockedIds.value.includes(object.id)
+
+// Our mouse pointer, in canvas coordinates, so it lands on the same spot on the others' screens.
+function onPointerMove(event: PointerEvent) {
+  live.sendCursor((event.clientX - offset.value.x) / scale.value, (event.clientY - offset.value.y) / scale.value)
+}
+
+// Top right: everyone on the board, us first. Someone with two tabs open is shown once.
+const { user } = useAuth()
+const presentUsers = computed(() => {
+  const users = [user.value!, ...peers.value.map(peer => peer.user)]
+  return [...new Map(users.map(member => [member.id, member])).values()]
+})
+
+// Following: our view keeps their mouse pointer in the middle. Scrolling ourselves ends it.
+const followedUserId = ref<string | null>(null)
+function onPickUser(member: Member) {
+  followedUserId.value = member.id === user.value!.id || member.id === followedUserId.value ? null : member.id
+}
+watchEffect(() => {
+  const cursor = peers.value.findLast(peer => peer.user.id === followedUserId.value && peer.cursor)?.cursor
+  if (!cursor) return
+  offset.value = { x: window.innerWidth / 2 - cursor.x * scale.value, y: window.innerHeight / 2 - cursor.y * scale.value }
+})
+
+function onBackgroundPointerDown() {
+  selectedId.value = null
+  followedUserId.value = null
+}
 
 const selectedObject = computed(() => objects.value.find(object => object.id === selectedId.value))
 
@@ -36,6 +75,7 @@ const contextBarPosition = computed(() => {
 })
 
 function onGrab(object: BoardObject, event: PointerEvent, mode: GestureMode) {
+  if (isLocked(object)) return
   selectedId.value = object.id
   if (editingId.value !== object.id) gesture.start(event, object, mode)
 }
@@ -49,6 +89,7 @@ function onAdd(template: ObjectTemplate) {
 }
 
 function onEdit(object: BoardObject) {
+  if (isLocked(object)) return
   selectedId.value = object.id
   if ('text' in object) editingId.value = object.id
 }
@@ -61,8 +102,8 @@ function onEdit(object: BoardObject) {
       <NuxtLink to="/">Zur Übersicht</NuxtLink>
     </Button>
   </div>
-  <div v-else>
-    <InfiniteCanvas v-model:scale="scale" v-model:offset="offset" @pointerdown="selectedId = null">
+  <div v-else @pointermove="onPointerMove">
+    <InfiniteCanvas v-model:scale="scale" v-model:offset="offset" @pointerdown="onBackgroundPointerDown" @wheel="followedUserId = null">
       <component
         :is="VARIANTS[object.type]"
         v-for="object in objects"
@@ -76,6 +117,7 @@ function onEdit(object: BoardObject) {
         @text="(text: string) => updateText(object.id, text)"
         @resize="(rect: Rect) => resizeObject(object.id, rect)"
       />
+      <LivePeers :peers="peers" :objects="objects" :scale="scale" />
     </InfiniteCanvas>
     <ObjectContextBar
       v-if="selectedObject"
@@ -91,5 +133,11 @@ function onEdit(object: BoardObject) {
     >
       <HouseIcon class="size-5" />
     </NuxtLink>
+    <AvatarStack
+      :users="presentUsers"
+      :highlight-ids="followedUserId ? [followedUserId] : []"
+      class="fixed right-6 top-6 cursor-pointer rounded-full border bg-white p-1.5 shadow-lg"
+      @pick="onPickUser"
+    />
   </div>
 </template>

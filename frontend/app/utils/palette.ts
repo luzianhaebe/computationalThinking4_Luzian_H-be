@@ -21,3 +21,11 @@ export const COLOR_PALETTES: Partial<Record<string, Record<string, string>>> = {
 }
 
 export const FONT_SIZES = { S: 14, M: 18, L: 24, XL: 32 } as const
+
+// Everyone else on a board gets a color for their mouse pointer and selection frame.
+// It comes from their user id, so a person has the same color on every screen.
+const PEER_COLORS = ['#e11d48', '#7c3aed', '#0891b2', '#059669', '#d97706', '#db2777']
+export function peerColor(userId: string) {
+  const sum = [...userId].reduce((total, char) => total + char.charCodeAt(0), 0)
+  return PEER_COLORS[sum % PEER_COLORS.length]!
+}

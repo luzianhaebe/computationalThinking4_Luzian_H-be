@@ -11,4 +11,6 @@ export interface Board {
   name: string
   createdAt: string
   members: Member[]
+  // Who has the board open right now. Only the list of boards (GET /boards) has it.
+  present?: Member[]
 }
